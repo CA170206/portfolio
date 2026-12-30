@@ -16,6 +16,7 @@ import { usePortfolioData } from '../context/PortfolioDataContext';
 import { buildApiUrl } from '../api/apiClient';
 
 const DEFAULT_RECIPIENT_EMAIL = 'chaitanyaanmulwar1702@gmail.com';
+const DEFAULT_WEB3FORMS_KEY = 'dc9f0f82-ec42-4aa1-a2a7-7f995992398d';
 
 interface ContactProps {
   onShowToast?: (message: string, type?: 'success' | 'info') => void;
@@ -116,9 +117,9 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
       message: formData.message.trim(),
     };
 
-    const web3FormsKey = (
-      import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined
-    )?.trim();
+    const web3FormsKey =
+      (import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined)?.trim() ||
+      DEFAULT_WEB3FORMS_KEY;
 
     try {
       let delivered = false;
@@ -202,7 +203,7 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
         if (onShowToast) {
           onShowToast(`Message sent to ${recipientEmail}!`, 'success');
         }
-      } else if (savedToDb) {
+      } else if (savedToDb && !failureMessage) {
         setFormData({
           name: '',
           email: '',
