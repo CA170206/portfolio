@@ -12,24 +12,37 @@ import experienceRoutes from './routes/experience.routes';
 import educationRoutes from './routes/education.routes';
 import skillRoutes from './routes/skill.routes';
 import socialLinkRoutes from './routes/socialLink.routes';
+import portfolioRoutes from './routes/portfolio.routes';
+import contactRoutes from './routes/contact.routes';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler';
 
 const app: Application = express();
 const PORT = process.env.PORT || 5000;
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+const FRONTEND_URLS = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((u) => u.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 const allowedOrigins = Array.from(
   new Set([
-    FRONTEND_URL,
+    ...FRONTEND_URLS,
     'http://localhost:5173',
     'http://127.0.0.1:5173',
   ])
 );
 
-// 2. Enable CORS using environment variable and local dev origins
+const isAllowedOrigin = (origin: string): boolean => {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  if (allowedOrigins.includes(cleanOrigin)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin)) return true;
+  if (/^https:\/\/[a-zA-Z0-9-]+\.vercel\.app$/.test(cleanOrigin)) return true;
+  return false;
+};
+
+// 2. Enable CORS using environment variable, Vercel deployments, and local dev origins
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || isAllowedOrigin(origin)) {
         callback(null, true);
       } else {
         callback(new Error('Not allowed by CORS'));
@@ -48,6 +61,7 @@ app.use(express.urlencoded({ limit: '10mb', extended: true }));
 // 4. Connect routes
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/portfolio', portfolioRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/certificates', certificateRoutes);
@@ -55,6 +69,7 @@ app.use('/api/experience', experienceRoutes);
 app.use('/api/education', educationRoutes);
 app.use('/api/skills', skillRoutes);
 app.use('/api/social-links', socialLinkRoutes);
+app.use('/api/contact', contactRoutes);
 
 // 5. JSON 404 response for unknown API routes
 app.use(notFoundHandler);
