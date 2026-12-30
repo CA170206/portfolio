@@ -16,7 +16,6 @@ import { usePortfolioData } from '../context/PortfolioDataContext';
 import { buildApiUrl } from '../api/apiClient';
 
 const DEFAULT_RECIPIENT_EMAIL = 'chaitanyaanmulwar1702@gmail.com';
-const DEFAULT_WEB3FORMS_KEY = 'dc9f0f82-ec42-4aa1-a2a7-7f995992398d';
 
 interface ContactProps {
   onShowToast?: (message: string, type?: 'success' | 'info') => void;
@@ -117,51 +116,63 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
       message: formData.message.trim(),
     };
 
-    const web3FormsKey =
-      (import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined)?.trim() ||
-      DEFAULT_WEB3FORMS_KEY;
+    const emailJsServiceId = (import.meta.env.VITE_EMAILJS_SERVICE_ID as string | undefined)?.trim();
+    const emailJsTemplateId = (import.meta.env.VITE_EMAILJS_TEMPLATE_ID as string | undefined)?.trim();
+    const emailJsPublicKey = (import.meta.env.VITE_EMAILJS_PUBLIC_KEY as string | undefined)?.trim();
+
+    const hasValidEmailJs =
+      Boolean(emailJsServiceId && emailJsTemplateId && emailJsPublicKey) &&
+      emailJsTemplateId !== 'your_template_id' &&
+      emailJsPublicKey !== 'your_public_key';
 
     try {
       let delivered = false;
       let savedToDb = false;
       let failureMessage: string | null = null;
 
-      // 1. If Web3Forms key is configured, send directly first (fast, works even if backend is sleeping/offline)
-      if (web3FormsKey) {
+      // 1. Send via EmailJS first when configured (fast, works even if backend is offline/sleeping)
+      if (hasValidEmailJs) {
         try {
-          const w3Res = await fetch('https://api.web3forms.com/submit', {
+          const ejRes = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Accept: 'application/json',
             },
             body: JSON.stringify({
-              access_key: web3FormsKey,
-              name: payload.name,
-              email: payload.email,
-              replyto: payload.email,
-              subject: payload.subject,
-              message: payload.message,
-              from_name: 'Portfolio Contact Form',
+              service_id: emailJsServiceId,
+              template_id: emailJsTemplateId,
+              user_id: emailJsPublicKey,
+              template_params: {
+                name: payload.name,
+                from_name: payload.name,
+                email: payload.email,
+                from_email: payload.email,
+                reply_to: payload.email,
+                to_email: recipientEmail,
+                title: payload.subject,
+                subject: payload.subject,
+                message: payload.message,
+                time: new Date().toLocaleString(),
+              },
             }),
           });
 
-          const w3Json = await w3Res.json().catch(() => null);
-          if (w3Res.ok && w3Json?.success) {
+          if (ejRes.ok) {
             delivered = true;
-          } else if (typeof w3Json?.message === 'string') {
-            failureMessage = w3Json.message;
+          } else {
+            const ejErr = await ejRes.text().catch(() => '');
+            if (ejErr) failureMessage = ejErr;
           }
         } catch {
-          // Fall back to backend /api/contact if direct Web3Forms request failed
+          // Fall back to backend /api/contact if EmailJS request failed
         }
       }
 
-      // 2. Fallback to backend /api/contact (persists in DB & sends via SMTP/Resend/Web3Forms if configured)
+      // 2. Fallback to backend /api/contact (persists in DB & sends via SMTP/Resend if configured)
       if (!delivered) {
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 15000);
+          const timeoutId = setTimeout(() => controller.abort(), 20000);
           const backendRes = await fetch(buildApiUrl('/api/contact'), {
             method: 'POST',
             headers: {
@@ -203,7 +214,7 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
         if (onShowToast) {
           onShowToast(`Message sent to ${recipientEmail}!`, 'success');
         }
-      } else if (savedToDb && !failureMessage) {
+      } else if (savedToDb) {
         setFormData({
           name: '',
           email: '',
@@ -212,14 +223,14 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
         });
         setSubmitStatus({
           type: 'error',
-          text: 'Your message was saved to the portfolio database, but automated email delivery is not configured yet. Please also send via your email app below or configure SMTP/Web3Forms.',
+          text: 'Your message was saved to the portfolio database, but server SMTP/Resend email delivery is not configured yet. Please use your email app below.',
         });
       } else {
         setSubmitStatus({
           type: 'error',
           text:
             failureMessage ||
-            'Unable to send automated email right now (email service key/SMTP not configured or server unreachable). Please use your email app below.',
+            'Unable to send automated email right now. Please use your email app below.',
         });
       }
     } catch {
