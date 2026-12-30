@@ -114,6 +114,8 @@ export const About: React.FC = () => {
                       <img
                         src={profile.avatar}
                         alt={profile.name || 'Profile'}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-700 hover:scale-[1.03]"
                       />
                     ) : (

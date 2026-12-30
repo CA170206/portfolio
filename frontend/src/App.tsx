@@ -1,11 +1,9 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { PortfolioRoute } from './components/PortfolioRoute';
-import { CaseStudyModal } from './components/CaseStudyModal';
-import { CertPreviewModal } from './components/CertPreviewModal';
 import { Toast } from './components/ui/Toast';
 
 import { Hero } from './sections/Hero';
@@ -24,16 +22,44 @@ import type { Project, CertificateItem } from './types/portfolio';
 import { AuthProvider } from './admin/context/AuthContext';
 import { PortfolioDataProvider } from './context/PortfolioDataContext';
 import { ProtectedRoute } from './admin/components/ProtectedRoute';
-import { LoginPage } from './admin/pages/LoginPage';
-import { AdminLayout } from './admin/components/AdminLayout';
-import { DashboardOverview } from './admin/pages/DashboardOverview';
-import { ProfileEditor } from './admin/pages/ProfileEditor';
-import { ProjectsManager } from './admin/pages/ProjectsManager';
-import { CertificatesManager } from './admin/pages/CertificatesManager';
-import { ExperienceManager } from './admin/pages/ExperienceManager';
-import { EducationManager } from './admin/pages/EducationManager';
-import { SkillsManager } from './admin/pages/SkillsManager';
-import { SocialLinksManager } from './admin/pages/SocialLinksManager';
+
+const CaseStudyModal = lazy(() =>
+  import('./components/CaseStudyModal').then((m) => ({ default: m.CaseStudyModal }))
+);
+const CertPreviewModal = lazy(() =>
+  import('./components/CertPreviewModal').then((m) => ({ default: m.CertPreviewModal }))
+);
+
+const LoginPage = lazy(() =>
+  import('./admin/pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const AdminLayout = lazy(() =>
+  import('./admin/components/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const DashboardOverview = lazy(() =>
+  import('./admin/pages/DashboardOverview').then((m) => ({ default: m.DashboardOverview }))
+);
+const ProfileEditor = lazy(() =>
+  import('./admin/pages/ProfileEditor').then((m) => ({ default: m.ProfileEditor }))
+);
+const ProjectsManager = lazy(() =>
+  import('./admin/pages/ProjectsManager').then((m) => ({ default: m.ProjectsManager }))
+);
+const CertificatesManager = lazy(() =>
+  import('./admin/pages/CertificatesManager').then((m) => ({ default: m.CertificatesManager }))
+);
+const ExperienceManager = lazy(() =>
+  import('./admin/pages/ExperienceManager').then((m) => ({ default: m.ExperienceManager }))
+);
+const EducationManager = lazy(() =>
+  import('./admin/pages/EducationManager').then((m) => ({ default: m.EducationManager }))
+);
+const SkillsManager = lazy(() =>
+  import('./admin/pages/SkillsManager').then((m) => ({ default: m.SkillsManager }))
+);
+const SocialLinksManager = lazy(() =>
+  import('./admin/pages/SocialLinksManager').then((m) => ({ default: m.SocialLinksManager }))
+);
 
 /**
  * Public portfolio view containing all public sections.
@@ -101,15 +127,21 @@ export function PublicPortfolio() {
 
       <Footer />
 
-      <CaseStudyModal
-        project={selectedProject}
-        onClose={() => setSelectedProject(null)}
-      />
+      <Suspense fallback={null}>
+        {selectedProject && (
+          <CaseStudyModal
+            project={selectedProject}
+            onClose={() => setSelectedProject(null)}
+          />
+        )}
 
-      <CertPreviewModal
-        certificate={selectedCert}
-        onClose={() => setSelectedCert(null)}
-      />
+        {selectedCert && (
+          <CertPreviewModal
+            certificate={selectedCert}
+            onClose={() => setSelectedCert(null)}
+          />
+        )}
+      </Suspense>
 
       <Toast
         message={toast ? toast.message : null}
@@ -137,14 +169,23 @@ export function App() {
             />
 
             {/* Admin Authentication */}
-            <Route path="/admin/login" element={<LoginPage />} />
+            <Route
+              path="/admin/login"
+              element={
+                <Suspense fallback={<div className="min-h-screen bg-[#12161b]" />}>
+                  <LoginPage />
+                </Suspense>
+              }
+            />
 
             {/* Protected Admin Dashboard Routes */}
             <Route
               path="/admin"
               element={
                 <ProtectedRoute>
-                  <AdminLayout />
+                  <Suspense fallback={<div className="min-h-screen bg-[#12161b]" />}>
+                    <AdminLayout />
+                  </Suspense>
                 </ProtectedRoute>
               }
             >

@@ -68,12 +68,12 @@ interface ApiResponse<T> {
   message?: string;
 }
 
-async function fetchPublicJson<T>(endpoint: string): Promise<T | null> {
+async function fetchPublicJson<T>(endpoint: string, timeoutMs = 20000): Promise<T | null> {
   const url = buildApiUrl(endpoint);
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const res = await fetch(url, {
       method: 'GET',
@@ -238,8 +238,8 @@ export const adaptProfile = (raw: RawProfile | null): ProfileData | null => {
   };
 };
 
-export const adaptProjects = (rawList: RawProject[] | null): Project[] => {
-  if (!Array.isArray(rawList)) return [];
+export const adaptProjects = (rawList: RawProject[] | null): Project[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   return rawList.map((p) => {
     const primaryImg = p.images?.find((img) => img.isPrimary) || p.images?.[0];
@@ -277,8 +277,8 @@ export const adaptProjects = (rawList: RawProject[] | null): Project[] => {
   });
 };
 
-export const adaptCertificates = (rawList: RawCertificate[] | null): CertificateItem[] => {
-  if (!Array.isArray(rawList)) return [];
+export const adaptCertificates = (rawList: RawCertificate[] | null): CertificateItem[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   return rawList.map((c) => ({
     id: c.id,
@@ -293,8 +293,8 @@ export const adaptCertificates = (rawList: RawCertificate[] | null): Certificate
   }));
 };
 
-export const adaptExperience = (rawList: RawExperience[] | null): (ExperienceItem & { offerLetterUrl?: string })[] => {
-  if (!Array.isArray(rawList)) return [];
+export const adaptExperience = (rawList: RawExperience[] | null): (ExperienceItem & { offerLetterUrl?: string })[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   return rawList.map((exp) => ({
     id: exp.id,
@@ -319,8 +319,8 @@ export const adaptEducation = (
   resultImage?: string | null;
   resultTitle?: string;
   resultLabel?: string;
-})[] => {
-  if (!Array.isArray(rawList)) return [];
+})[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   return rawList.map((edu) => ({
     id: edu.id,
@@ -365,8 +365,8 @@ const CATEGORY_CONFIG: Record<
   },
 };
 
-export const adaptSkills = (rawList: RawSkill[] | null): SkillCategory[] => {
-  if (!Array.isArray(rawList)) return [];
+export const adaptSkills = (rawList: RawSkill[] | null): SkillCategory[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   const order: Array<'FRONTEND' | 'BACKEND' | 'DATABASE' | 'TOOLS'> = [
     'FRONTEND',
@@ -396,8 +396,8 @@ export const adaptSkills = (rawList: RawSkill[] | null): SkillCategory[] => {
     .filter((cat) => cat.skills.length > 0);
 };
 
-export const adaptSocialLinks = (rawList: RawSocialLink[] | null): SocialLink[] => {
-  if (!Array.isArray(rawList)) return [];
+export const adaptSocialLinks = (rawList: RawSocialLink[] | null): SocialLink[] | null => {
+  if (!Array.isArray(rawList)) return null;
 
   return rawList.map((s) => ({
     platform: s.platform as SocialLink['platform'],
@@ -407,9 +407,32 @@ export const adaptSocialLinks = (rawList: RawSocialLink[] | null): SocialLink[] 
   }));
 };
 
+export interface RawCombinedPortfolio {
+  profile: RawProfile | null;
+  projects: RawProject[] | null;
+  certificates: RawCertificate[] | null;
+  experience: RawExperience[] | null;
+  education: RawEducation[] | null;
+  skills: RawSkill[] | null;
+  socialLinks: RawSocialLink[] | null;
+}
+
 // ==================== PUBLIC API METHODS ====================
 
 export const publicPortfolioApi = {
+  getAllPublic: async () => {
+    const raw = await fetchPublicJson<RawCombinedPortfolio>('/api/portfolio/public');
+    if (!raw) return null;
+    return {
+      profile: adaptProfile(raw.profile),
+      projects: adaptProjects(raw.projects),
+      certificates: adaptCertificates(raw.certificates),
+      experience: adaptExperience(raw.experience),
+      education: adaptEducation(raw.education),
+      skills: adaptSkills(raw.skills),
+      socialLinks: adaptSocialLinks(raw.socialLinks),
+    };
+  },
   getProfile: async () => adaptProfile(await fetchPublicJson<RawProfile>('/api/profile/public')),
   getProjects: async () => adaptProjects(await fetchPublicJson<RawProject[]>('/api/projects/public')),
   getCertificates: async () => adaptCertificates(await fetchPublicJson<RawCertificate[]>('/api/certificates/public')),

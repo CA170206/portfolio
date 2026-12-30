@@ -266,6 +266,8 @@ const Education = () => {
                                     <img
                                       src={edu.resultImage}
                                       alt="B.Tech Semester 6 Result"
+                                      loading="lazy"
+                                      decoding="async"
                                       className="block h-auto w-full transition-transform duration-500 group-hover/result:scale-[1.025]"
                                     />
                                   )}

@@ -83,6 +83,8 @@ export const Certificates: React.FC<CertificatesProps> = ({ onSelectCertificate 
                   <img
                     src={cert.image}
                     alt={cert.name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.025]"
                   />
 

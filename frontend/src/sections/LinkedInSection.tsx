@@ -75,6 +75,8 @@ export const LinkedInSection: React.FC = () => {
                 <img
                   src={profile.avatar}
                   alt={profile.name || 'Profile'}
+                  loading="lazy"
+                  decoding="async"
                   className="h-28 w-28 rounded-full border-4 border-white dark:border-[#181c21] bg-white dark:bg-[#181c21] object-cover shadow-md sm:h-32 sm:w-32 transition-colors"
                 />
               ) : (

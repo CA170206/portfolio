@@ -226,6 +226,8 @@ export const Projects: React.FC<ProjectsProps> = ({
                               key={`${project.id}-${currentImageIndex}`}
                               src={currentImage}
                               alt={`${project.title} preview ${currentImageIndex + 1}`}
+                              loading="lazy"
+                              decoding="async"
                               initial={{
                                 opacity: 0,
                                 x: 18,

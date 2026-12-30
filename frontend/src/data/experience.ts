@@ -1,6 +1,7 @@
 import type { ExperienceItem } from '../types/portfolio';
+import offerLetterImg from '../assets/experience/offer-letter.png';
 
-export const experienceData: ExperienceItem[] = [
+export const experienceData: (ExperienceItem & { offerLetterUrl?: string })[] = [
   {
     id: "exp-1",
     company: "Labmentix",
@@ -10,6 +11,7 @@ export const experienceData: ExperienceItem[] = [
     startDate: "August 2026",
     endDate: "February 2027 (Present)",
     isCurrent: true,
+    offerLetterUrl: offerLetterImg,
     description: [
       "Contributing to the development and enhancement of production web applications using React, Node.js, and TypeScript.",
       "Collaborating closely with senior engineers in an agile sprint workflow, participating in daily standups, code reviews, and architectural discussions.",

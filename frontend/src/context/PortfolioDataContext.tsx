@@ -47,7 +47,7 @@ export interface PortfolioDataContextType {
   refresh: () => Promise<void>;
 }
 
-const CACHE_KEY = 'portfolio_cms_cache_v2';
+const CACHE_KEY = 'portfolio_cms_cache_v3';
 
 interface CachedPortfolioSnapshot {
   profile?: ProfileData;
@@ -61,6 +61,8 @@ interface CachedPortfolioSnapshot {
 
 const readCachedSnapshot = (): CachedPortfolioSnapshot | null => {
   try {
+    // Clean up legacy cache key that could have stored empty arrays
+    localStorage.removeItem('portfolio_cms_cache_v2');
     const raw = localStorage.getItem(CACHE_KEY);
     if (raw) {
       return JSON.parse(raw) as CachedPortfolioSnapshot;
@@ -77,7 +79,7 @@ export const PortfolioDataProvider: React.FC<{ children: React.ReactNode }> = ({
   const initialCache = readCachedSnapshot();
 
   const [profile, setProfile] = useState<ProfileData | null>(
-    () => initialCache?.profile || (defaultProfile as unknown as ProfileData)
+    () => (initialCache?.profile?.name ? initialCache.profile : (defaultProfile as unknown as ProfileData))
   );
   const [projects, setProjects] = useState<Project[]>(
     () =>
@@ -121,24 +123,6 @@ export const PortfolioDataProvider: React.FC<{ children: React.ReactNode }> = ({
   const [errors, setErrors] = useState<Record<string, string | null>>({});
 
   const loadAll = useCallback(async () => {
-    const [
-      profileRes,
-      projectsRes,
-      certsRes,
-      expRes,
-      eduRes,
-      skillsRes,
-      socialsRes,
-    ] = await Promise.allSettled([
-      publicPortfolioApi.getProfile(),
-      publicPortfolioApi.getProjects(),
-      publicPortfolioApi.getCertificates(),
-      publicPortfolioApi.getExperience(),
-      publicPortfolioApi.getEducation(),
-      publicPortfolioApi.getSkills(),
-      publicPortfolioApi.getSocialLinks(),
-    ]);
-
     const newErrors: Record<string, string | null> = {};
     let currentProfile: ProfileData | null = null;
     let currentProjects: Project[] | null = null;
@@ -148,59 +132,112 @@ export const PortfolioDataProvider: React.FC<{ children: React.ReactNode }> = ({
     let currentSkills: SkillCategory[] | null = null;
     let currentSocials: SocialLink[] | null = null;
 
-    if (profileRes.status === 'fulfilled' && profileRes.value) {
-      setProfile(profileRes.value);
-      currentProfile = profileRes.value;
-    } else {
-      newErrors.profile = 'Failed to load profile';
-    }
+    // 1. Try single combined endpoint first for fast cold-start wakeups
+    const combined = await publicPortfolioApi.getAllPublic();
 
-    if (projectsRes.status === 'fulfilled' && projectsRes.value) {
-      setProjects(projectsRes.value);
-      currentProjects = projectsRes.value;
+    if (combined) {
+      if (combined.profile && combined.profile.name) {
+        setProfile(combined.profile);
+        currentProfile = combined.profile;
+      }
+      if (Array.isArray(combined.projects) && combined.projects.length > 0) {
+        setProjects(combined.projects);
+        currentProjects = combined.projects;
+      }
+      if (Array.isArray(combined.certificates) && combined.certificates.length > 0) {
+        setCertificates(combined.certificates);
+        currentCerts = combined.certificates;
+      }
+      if (Array.isArray(combined.experience) && combined.experience.length > 0) {
+        setExperience(combined.experience);
+        currentExp = combined.experience;
+      }
+      if (Array.isArray(combined.education) && combined.education.length > 0) {
+        setEducation(combined.education);
+        currentEdu = combined.education;
+      }
+      if (Array.isArray(combined.skills) && combined.skills.length > 0) {
+        setSkills(combined.skills);
+        currentSkills = combined.skills;
+      }
+      if (Array.isArray(combined.socialLinks) && combined.socialLinks.length > 0) {
+        setSocialLinks(combined.socialLinks);
+        currentSocials = combined.socialLinks;
+      }
     } else {
-      newErrors.projects = 'Failed to load projects';
-    }
+      // 2. Fallback to individual endpoints (never overwrite existing content with null/empty)
+      const [
+        profileRes,
+        projectsRes,
+        certsRes,
+        expRes,
+        eduRes,
+        skillsRes,
+        socialsRes,
+      ] = await Promise.allSettled([
+        publicPortfolioApi.getProfile(),
+        publicPortfolioApi.getProjects(),
+        publicPortfolioApi.getCertificates(),
+        publicPortfolioApi.getExperience(),
+        publicPortfolioApi.getEducation(),
+        publicPortfolioApi.getSkills(),
+        publicPortfolioApi.getSocialLinks(),
+      ]);
 
-    if (certsRes.status === 'fulfilled' && certsRes.value) {
-      setCertificates(certsRes.value);
-      currentCerts = certsRes.value;
-    } else {
-      newErrors.certificates = 'Failed to load certificates';
-    }
+      if (profileRes.status === 'fulfilled' && profileRes.value && profileRes.value.name) {
+        setProfile(profileRes.value);
+        currentProfile = profileRes.value;
+      } else {
+        newErrors.profile = 'Failed to load profile';
+      }
 
-    if (expRes.status === 'fulfilled' && expRes.value) {
-      setExperience(expRes.value);
-      currentExp = expRes.value;
-    } else {
-      newErrors.experience = 'Failed to load experience';
-    }
+      if (projectsRes.status === 'fulfilled' && Array.isArray(projectsRes.value) && projectsRes.value.length > 0) {
+        setProjects(projectsRes.value);
+        currentProjects = projectsRes.value;
+      } else {
+        newErrors.projects = 'Failed to load projects';
+      }
 
-    if (eduRes.status === 'fulfilled' && eduRes.value) {
-      setEducation(eduRes.value);
-      currentEdu = eduRes.value;
-    } else {
-      newErrors.education = 'Failed to load education';
-    }
+      if (certsRes.status === 'fulfilled' && Array.isArray(certsRes.value) && certsRes.value.length > 0) {
+        setCertificates(certsRes.value);
+        currentCerts = certsRes.value;
+      } else {
+        newErrors.certificates = 'Failed to load certificates';
+      }
 
-    if (skillsRes.status === 'fulfilled' && skillsRes.value) {
-      setSkills(skillsRes.value);
-      currentSkills = skillsRes.value;
-    } else {
-      newErrors.skills = 'Failed to load skills';
-    }
+      if (expRes.status === 'fulfilled' && Array.isArray(expRes.value) && expRes.value.length > 0) {
+        setExperience(expRes.value);
+        currentExp = expRes.value;
+      } else {
+        newErrors.experience = 'Failed to load experience';
+      }
 
-    if (socialsRes.status === 'fulfilled' && socialsRes.value) {
-      setSocialLinks(socialsRes.value);
-      currentSocials = socialsRes.value;
-    } else {
-      newErrors.socialLinks = 'Failed to load social links';
+      if (eduRes.status === 'fulfilled' && Array.isArray(eduRes.value) && eduRes.value.length > 0) {
+        setEducation(eduRes.value);
+        currentEdu = eduRes.value;
+      } else {
+        newErrors.education = 'Failed to load education';
+      }
+
+      if (skillsRes.status === 'fulfilled' && Array.isArray(skillsRes.value) && skillsRes.value.length > 0) {
+        setSkills(skillsRes.value);
+        currentSkills = skillsRes.value;
+      } else {
+        newErrors.skills = 'Failed to load skills';
+      }
+
+      if (socialsRes.status === 'fulfilled' && Array.isArray(socialsRes.value) && socialsRes.value.length > 0) {
+        setSocialLinks(socialsRes.value);
+        currentSocials = socialsRes.value;
+      } else {
+        newErrors.socialLinks = 'Failed to load social links';
+      }
     }
 
     setErrors(newErrors);
     setIsLoading(false);
 
-    // Save updated data to cache
+    // Save updated non-empty data to cache
     try {
       const existingRaw = localStorage.getItem(CACHE_KEY);
       const existing = existingRaw ? JSON.parse(existingRaw) : {};

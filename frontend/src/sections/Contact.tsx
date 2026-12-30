@@ -4,13 +4,18 @@ import {
   AlertCircle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Copy,
+  Loader2,
   Mail,
   MapPin,
   Send,
 } from 'lucide-react';
 import { GithubIcon, LinkedinIcon } from '../components/icons/SocialIcons';
 import { usePortfolioData } from '../context/PortfolioDataContext';
+import { buildApiUrl } from '../api/apiClient';
+
+const DEFAULT_RECIPIENT_EMAIL = 'chaitanyaanmulwar1702@gmail.com';
 
 interface ContactProps {
   onShowToast?: (message: string, type?: 'success' | 'info') => void;
@@ -18,6 +23,8 @@ interface ContactProps {
 
 export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
   const { profile, socialLinks } = usePortfolioData();
+  const recipientEmail = profile?.email?.trim() || DEFAULT_RECIPIENT_EMAIL;
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -26,6 +33,11 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
   });
 
   const [copied, setCopied] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
   const github =
@@ -35,15 +47,14 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
     socialLinks.find((item) => item.platform.toLowerCase() === 'linkedin')?.url || '#';
 
   const handleCopyEmail = async () => {
-    if (!profile?.email) return;
     try {
-      await navigator.clipboard.writeText(profile.email);
+      await navigator.clipboard.writeText(recipientEmail);
 
       setCopied(true);
 
       if (onShowToast) {
         onShowToast(
-          `Copied ${profile.email} to clipboard!`,
+          `Copied ${recipientEmail} to clipboard!`,
           'success'
         );
       }
@@ -52,6 +63,16 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
     } catch (error) {
       console.error('Unable to copy email:', error);
     }
+  };
+
+  const buildMailtoHref = () => {
+    const subject = encodeURIComponent(
+      formData.subject.trim() || `Portfolio Inquiry from ${formData.name.trim() || 'Visitor'}`
+    );
+    const body = encodeURIComponent(
+      `Hi Chaitanya,\n\n${formData.message.trim()}\n\nFrom: ${formData.name.trim()} (${formData.email.trim()})`
+    );
+    return `mailto:${recipientEmail}?subject=${subject}&body=${body}`;
   };
 
   const validate = () => {
@@ -76,29 +97,137 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!validate()) {
+    if (isSending || !validate()) {
       return;
     }
 
-    const subject = encodeURIComponent(
-      formData.subject || `Inquiry from ${formData.name}`
-    );
+    setIsSending(true);
+    setSubmitStatus(null);
 
-    const body = encodeURIComponent(
-      `Hi Chaitanya,\n\n${formData.message}\n\nFrom: ${formData.name} (${formData.email})`
-    );
+    const payload = {
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      subject:
+        formData.subject.trim() ||
+        `Portfolio Inquiry from ${formData.name.trim()}`,
+      message: formData.message.trim(),
+    };
 
-    window.location.href =
-      `mailto:${profile?.email || ''}?subject=${subject}&body=${body}`;
+    const web3FormsKey = (
+      import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined
+    )?.trim();
 
-    if (onShowToast) {
-      onShowToast(
-        'Opening your email client to send the message...',
-        'info'
-      );
+    try {
+      let delivered = false;
+      let savedToDb = false;
+      let failureMessage: string | null = null;
+
+      // 1. If Web3Forms key is configured, send directly first (fast, works even if backend is sleeping/offline)
+      if (web3FormsKey) {
+        try {
+          const w3Res = await fetch('https://api.web3forms.com/submit', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              access_key: web3FormsKey,
+              name: payload.name,
+              email: payload.email,
+              replyto: payload.email,
+              subject: payload.subject,
+              message: payload.message,
+              from_name: 'Portfolio Contact Form',
+            }),
+          });
+
+          const w3Json = await w3Res.json().catch(() => null);
+          if (w3Res.ok && w3Json?.success) {
+            delivered = true;
+          } else if (typeof w3Json?.message === 'string') {
+            failureMessage = w3Json.message;
+          }
+        } catch {
+          // Fall back to backend /api/contact if direct Web3Forms request failed
+        }
+      }
+
+      // 2. Fallback to backend /api/contact (persists in DB & sends via SMTP/Resend/Web3Forms if configured)
+      if (!delivered) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 15000);
+          const backendRes = await fetch(buildApiUrl('/api/contact'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+
+          const backendJson = await backendRes.json().catch(() => null);
+          if (backendRes.ok && backendJson?.success) {
+            delivered = true;
+          } else if (backendJson) {
+            savedToDb = Boolean(backendJson.savedToDb);
+            if (!failureMessage && typeof backendJson.message === 'string') {
+              failureMessage = backendJson.message;
+            }
+          }
+        } catch {
+          // Backend offline/unreachable
+        }
+      }
+
+      if (delivered) {
+        setFormData({
+          name: '',
+          email: '',
+          subject: '',
+          message: '',
+        });
+
+        setSubmitStatus({
+          type: 'success',
+          text: `Your message has been sent to ${recipientEmail}. Thank you for reaching out!`,
+        });
+
+        if (onShowToast) {
+          onShowToast(`Message sent to ${recipientEmail}!`, 'success');
+        }
+      } else if (savedToDb) {
+        setFormData({
+          name: '',
+          email: '',
+          subject: '',
+          message: '',
+        });
+        setSubmitStatus({
+          type: 'error',
+          text: 'Your message was saved to the portfolio database, but automated email delivery is not configured yet. Please also send via your email app below or configure SMTP/Web3Forms.',
+        });
+      } else {
+        setSubmitStatus({
+          type: 'error',
+          text:
+            failureMessage ||
+            'Unable to send automated email right now (email service key/SMTP not configured or server unreachable). Please use your email app below.',
+        });
+      }
+    } catch {
+      setSubmitStatus({
+        type: 'error',
+        text: 'Network error while sending message. Please check your connection or use your email app below.',
+      });
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -113,6 +242,10 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
         ...previous,
         [field]: '',
       }));
+    }
+
+    if (submitStatus) {
+      setSubmitStatus(null);
     }
   };
 
@@ -193,9 +326,12 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
               </p>
 
               <div className="mt-3 flex items-center justify-between gap-4 border-b border-slate-200 dark:border-[#303841] pb-4">
-                <span className="min-w-0 truncate text-sm font-medium text-slate-900 dark:text-[#f4f5f6]">
-                  {profile?.email}
-                </span>
+                <a
+                  href={`mailto:${recipientEmail}`}
+                  className="min-w-0 truncate text-sm font-medium text-slate-900 transition-colors hover:text-[#b48316] dark:text-[#f4f5f6] dark:hover:text-[#d6a83a]"
+                >
+                  {recipientEmail}
+                </a>
 
                 <button
                   type="button"
@@ -298,10 +434,42 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
               </p>
 
               <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-[#7f8995]">
-                Fill in the details below. Your default email
-                application will open with the message prepared.
+                Fill in the details below to send an email directly to{' '}
+                <span className="font-medium text-slate-800 dark:text-[#d2d7dc]">
+                  {recipientEmail}
+                </span>
+                .
               </p>
             </div>
+
+            {submitStatus && (
+              <div
+                role="alert"
+                className={`mb-6 flex items-start gap-3 border px-4 py-3.5 text-xs leading-relaxed ${
+                  submitStatus.type === 'success'
+                    ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300'
+                    : 'border-red-500/30 bg-red-50 text-red-800 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300'
+                }`}
+              >
+                {submitStatus.type === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500 dark:text-emerald-400" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400" />
+                )}
+                <div className="space-y-2">
+                  <p>{submitStatus.text}</p>
+                  {submitStatus.type === 'error' && (
+                    <a
+                      href={buildMailtoHref()}
+                      className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:opacity-80"
+                    >
+                      Open in email app instead
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-6">
               {/* Name + Email */}
@@ -413,17 +581,25 @@ export const Contact: React.FC<ContactProps> = ({ onShowToast }) => {
               {/* Submit */}
               <div className="flex flex-col gap-5 border-t border-slate-200 dark:border-[#303841] pt-6 sm:flex-row sm:items-center sm:justify-between">
                 <p className="max-w-sm text-[11px] leading-5 text-slate-500 dark:text-[#69737e]">
-                  Your message will open in your default email
-                  application.
+                  Your message will be sent directly to {recipientEmail}.
                 </p>
 
                 <button
                   type="submit"
-                  className="group inline-flex items-center justify-center gap-2 bg-[#d6a83a] px-6 py-3 text-sm font-semibold text-[#12161b] shadow-sm transition-colors hover:bg-[#e2b94f]"
+                  disabled={isSending}
+                  className="group inline-flex items-center justify-center gap-2 bg-[#d6a83a] px-6 py-3 text-sm font-semibold text-[#12161b] shadow-sm transition-colors hover:bg-[#e2b94f] disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  Send Message
-
-                  <Send className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                  {isSending ? (
+                    <>
+                      Sending...
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    </>
+                  ) : (
+                    <>
+                      Send Message
+                      <Send className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                    </>
+                  )}
                 </button>
               </div>
             </form>

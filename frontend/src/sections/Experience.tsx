@@ -238,6 +238,8 @@ const Experience = () => {
                       <img
                         src={offerLetterSrc}
                         alt="Offer Letter"
+                        loading="lazy"
+                        decoding="async"
                         className="block h-auto w-full transition-transform duration-500 group-hover:scale-[1.025]"
                       />
                     )}
